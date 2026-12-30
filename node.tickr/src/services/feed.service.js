@@ -92,4 +92,31 @@ function getBookSnapshot() {
   }
 }
 
-module.exports = { step, getBookSnapshot }
+// ---- Used only with Kafka: save the feed, load it, and repeat a step made by the engine ----
+
+const getGenerator = () => ({ seed: seed >>> 0, fairPrice, activity })
+
+function setGenerator(generator) {
+  seed = generator.seed | 0
+  fairPrice = generator.fairPrice
+  activity = generator.activity
+}
+
+const getState = () => ({ generator: getGenerator(), tradeId, snapshot: getBookSnapshot() })
+
+function loadState(state) {
+  setGenerator(state.generator)
+  tradeId = state.tradeId
+  bookSeq = state.snapshot.seq
+  book.bid = new Map(state.snapshot.bids)
+  book.ask = new Map(state.snapshot.asks)
+}
+
+function applyStep({ generator, trades, update }) {
+  setGenerator(generator)
+  tradeId = trades.at(-1)?.id ?? tradeId
+  bookSeq = update.seq
+  for (const [side, price, qty] of update.changes) setLevel([], side, price, qty)
+}
+
+module.exports = { step, getBookSnapshot, getGenerator, getState, loadState, applyStep }

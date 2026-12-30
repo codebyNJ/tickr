@@ -18,9 +18,22 @@ func main() {
 	defer stop()
 
 	market := service.NewMarket()
-	market.BuildHistory()
+	if config.Role == "engine" {
+		if err := service.RunEngine(ctx, market); err != nil && ctx.Err() == nil {
+			log.Fatal(err)
+		}
+		return
+	}
+
 	hub := handler.NewHub(market)
-	go market.Run(ctx, hub.Broadcast)
+	if config.Role == "server" {
+		if err := service.FollowEngine(ctx, market, hub.Broadcast); err != nil {
+			log.Fatal(err)
+		}
+	} else {
+		market.BuildHistory()
+		go market.Run(ctx, hub.Broadcast)
+	}
 
 	server := &http.Server{
 		Addr:              ":" + config.Port,

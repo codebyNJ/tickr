@@ -1,6 +1,7 @@
 package tests
 
 import (
+	"encoding/json"
 	"slices"
 	"testing"
 
@@ -91,5 +92,36 @@ func TestSeed42AlwaysMakesTheSameMarketInEveryLanguage(t *testing.T) {
 	want := model.Trade{ID: 5897, Time: start, Price: 6411100, Qty: 1388, Side: "buy"}
 	if last != want {
 		t.Fatalf("got %+v, want %+v", last, want)
+	}
+}
+
+func TestServerRebuildsTheSameMarketFromTheLog(t *testing.T) {
+	send := func(message model.LogMessage) (received model.LogMessage) {
+		raw, _ := json.Marshal(message)
+		if err := json.Unmarshal(raw, &received); err != nil {
+			t.Fatal(err)
+		}
+		return received
+	}
+	engine, server := service.NewMarket(), service.NewMarket()
+	engine.StepMessage(start)
+
+	if server.Apply(send(engine.StepMessage(start))) != nil {
+		t.Fatal("a step was used before the state")
+	}
+	server.Apply(send(engine.StateMessage()))
+	var last model.LogMessage
+	for i := range int64(700) {
+		last = send(engine.StepMessage(start + i*100))
+		server.Apply(last)
+	}
+	if server.Apply(last) != nil {
+		t.Fatal("a repeated step was used")
+	}
+
+	want, _ := json.Marshal(engine.StateMessage())
+	got, _ := json.Marshal(server.StateMessage())
+	if string(got) != string(want) {
+		t.Fatal("the server's market is different from the engine's")
 	}
 }

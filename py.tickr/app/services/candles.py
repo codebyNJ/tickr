@@ -42,6 +42,10 @@ class Candles:
                 if len(candles) > config.MAX_CANDLES:
                     candles.pop(0)
 
+    def load_state(self, state: dict):
+        self.lists = state["candles"]
+        self.recent = state["trades"]
+
     def since(self, interval: str, time: int) -> list[dict]:
         return [c for c in self.lists[interval] if c["time"] >= time]
 

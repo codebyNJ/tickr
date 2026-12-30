@@ -4,6 +4,15 @@ const config = {
   historyHours: Number(process.env.HISTORY_HOURS ?? 24),
   corsOrigin: process.env.CORS_ORIGIN ?? '*',
 
+  // all:    one process does everything, no Kafka needed
+  // engine: moves the market and writes every step to Kafka
+  // server: reads the steps from Kafka and serves browsers. Run as many as you need
+  role: process.env.ROLE ?? 'all',
+  kafkaBroker: process.env.KAFKA_BROKER ?? 'localhost:9092',
+  kafkaTopic: 'market',
+  // The engine saves the full state every 600 steps (1 minute), so a new process reads at most a minute of steps.
+  stepsBetweenStates: 600,
+
   symbol: 'BTC-USD',
 
   // The market moves one step every 100 ms.

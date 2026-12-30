@@ -14,7 +14,11 @@ type Candles struct {
 }
 
 func NewCandles() *Candles {
-	return &Candles{lists: map[string][]model.Candle{}}
+	lists := map[string][]model.Candle{}
+	for interval := range config.Intervals {
+		lists[interval] = []model.Candle{}
+	}
+	return &Candles{lists: lists}
 }
 
 func (c *Candles) Add(trade model.Trade) {
@@ -74,6 +78,11 @@ func (c *Candles) TradesAfter(id int64) []model.Trade {
 		}
 	}
 	return result
+}
+
+func (c *Candles) loadState(state model.LogMessage) {
+	c.lists = state.Candles
+	c.recent = state.Trades
 }
 
 // DayStats covers the last 24 hours, built from the 5m candles.

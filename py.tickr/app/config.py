@@ -7,6 +7,15 @@ SEED = int(os.getenv("SEED", "42"))
 HISTORY_HOURS = int(os.getenv("HISTORY_HOURS", "24"))
 CORS_ORIGIN = os.getenv("CORS_ORIGIN", "*")
 
+# all:    one process does everything, no Kafka needed
+# engine: moves the market and writes every step to Kafka
+# server: reads the steps from Kafka and serves browsers. Run as many as you need
+ROLE = os.getenv("ROLE", "all")
+KAFKA_BROKER = os.getenv("KAFKA_BROKER", "localhost:9092")
+KAFKA_TOPIC = "market"
+# The engine saves the full state every 600 steps (1 minute), so a new process reads at most a minute of steps.
+STEPS_BETWEEN_STATES = 600
+
 SYMBOL = "BTC-USD"
 
 # The market moves one step every 100 ms.

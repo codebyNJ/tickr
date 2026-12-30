@@ -78,6 +78,29 @@ class Feed:
         self.book_seq += 1
         return trades, {"type": "book", "seq": self.book_seq, "changes": changes}
 
+    def get_generator(self) -> dict:
+        return {"seed": self.seed, "fairPrice": self.fair_price, "activity": self.activity}
+
+    def set_generator(self, generator: dict):
+        self.seed = generator["seed"]
+        self.fair_price = generator["fairPrice"]
+        self.activity = generator["activity"]
+
+    def load_state(self, state: dict):
+        self.set_generator(state["generator"])
+        self.trade_id = state["tradeId"]
+        self.book_seq = state["snapshot"]["seq"]
+        self.book = {"bid": dict(state["snapshot"]["bids"]), "ask": dict(state["snapshot"]["asks"])}
+
+    def apply_step(self, step: dict):
+        """Repeats a step made by the engine."""
+        self.set_generator(step["generator"])
+        if step["trades"]:
+            self.trade_id = step["trades"][-1]["id"]
+        self.book_seq = step["update"]["seq"]
+        for side, price, qty in step["update"]["changes"]:
+            self.set_level([], side, price, qty)
+
     def snapshot(self) -> dict:
         return {
             "symbol": config.SYMBOL,

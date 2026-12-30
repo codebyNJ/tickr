@@ -43,6 +43,8 @@ The web app finds the backend through one variable, `NEXT_PUBLIC_API_URL`. The W
 | `HISTORY_HOURS` | `24` | History made at startup. `0` shows the empty-history state |
 | `CORS_ORIGIN` | `*` | Origin allowed to call REST |
 | `MAX_CLIENTS` | `5000` | Most connections at once |
+| `ROLE` | `all` | `all`, `engine` or `server`. See Scaling with Kafka |
+| `KAFKA_BROKER` | `localhost:9092` | Used by `engine` and `server` |
 
 ## Architecture
 
@@ -55,6 +57,7 @@ Each backend has the same parts:
 | Turns trades into candles | `services/candle.service.js` | `service/candles.go` | `services/candles.py` |
 | Decides each connection's tier | `services/tier.service.js` | `service/tier.go` | `services/tier.py` |
 | Runs the feed | `services/market.service.js` | `service/market.go` | `services/market.py` |
+| Kafka, only when scaled | `services/log.service.js` | `service/engine.go`, `log.go` | `services/engine.py` |
 | REST | `routes/v1/market/` | `handler/rest.go` | `routes/market.py` |
 | WebSocket | `socket/market.socket.js` | `handler/hub.go`, `client.go` | `socket.py` |
 
@@ -200,6 +203,55 @@ They affect only your own connection.
 | Send bad message | The server sends broken JSON |
 | Drop connection | The server cuts the connection |
 
+## Scaling with Kafka
+
+One process is enough for a few thousand browsers. To go past that, the same code splits into two roles:
+
+```
+engine  ->  Kafka topic "market"  ->  server 1  ->  browsers
+(one)       (the ordered log)     ->  server 2  ->  browsers
+                                  ->  server N  ->  browsers
+```
+
+```bash
+BACKEND=go docker compose -f docker-compose.kafka.yml up --build
+```
+
+This starts Kafka, one engine and two servers, on ports 4100 and 4101. Without Kafka nothing changes: `ROLE=all` is the default and runs everything in one process.
+
+| Role | What it does |
+|---|---|
+| `engine` | Makes the market. Writes every step to Kafka and waits until it is stored. Every minute it also writes the full state |
+| `server` | Reads the last saved state, then every step after it. Serves REST and WebSocket. Tiers live here, because they belong to a connection |
+
+- **Every server has the same market.** Kafka keeps one order, so `seq`, `trade.id` and candles are equal everywhere. A browser can reconnect to any server.
+- **A server dies:** its browsers reconnect. With a load balancer in front they land on another server.
+- **The engine dies:** the market pauses. The new engine reads the log and continues from the last step, so `seq` never goes back.
+- **A message arrives twice:** its `seq` is not new, so it is skipped.
+- **Languages can be mixed.** All three write the same messages: `ENGINE=go BACKEND=node` works.
+
+Run only one engine. Two would write two different markets. More symbols would mean one engine and one partition per symbol.
+
+### What one process can hold
+
+2,000 browsers on the fastest tier, on one laptop with the test clients on the same machine. All three delivered every update on time (10 a second).
+
+| Backend | CPU (100% = one core) | Memory |
+|---|---|---|
+| Node.js | 24% | 101 MB |
+| Python | 74% | 246 MB |
+| Go | 111% | 136 MB |
+
+Go used the most CPU in total here, but it can spread over all cores. Node.js and Python stop at one core per process. Real networks cost more than this test, so read these as a comparison, not a promise.
+
+### What was left out, and when to add it
+
+| Tool | Add it when |
+|---|---|
+| Redis or Valkey | Servers need to share something that changes often, such as logins or rate limits per user. The market itself already reaches every server through Kafka |
+| ClickHouse | People want months of candles. One more reader of the same topic would store the trades, and REST would read old candles from it |
+| Load balancer | Always, once there are two servers. Any one that supports WebSocket works, with no sticky sessions, because no server holds anything special |
+
 ## Limits
 
 - A REST request that does not answer within 5 s fails and is tried again.
@@ -217,13 +269,13 @@ cd py.tickr && uv run pytest
 cd app.tickr && npm test
 ```
 
-The three backends have the same six tests: stepping down, stepping up, missing reports, forced tiers, candle values, and one that checks all three make the same market. The web app tests the order book's snapshot, missing-update recovery and duplicate handling, plus candles, latency and message checks.
+The three backends have the same seven tests: stepping down, stepping up, missing reports, forced tiers, candle values, one that checks all three make the same market, and one that rebuilds the market from the Kafka messages. The web app tests the order book's snapshot, missing-update recovery and duplicate handling, plus candles, latency and message checks.
 
 ## Packages
 
-- Node.js: `express`, `ws`, `cors`.
-- Go: `github.com/coder/websocket`. Everything else is the standard library.
-- Python: `fastapi`, `uvicorn`.
+- Node.js: `express`, `ws`, `cors`, `kafkajs`.
+- Go: `github.com/coder/websocket`, `github.com/segmentio/kafka-go`. Everything else is the standard library.
+- Python: `fastapi`, `uvicorn`, `aiokafka`.
 - Web app: `next`, `react`, `zustand` (state), `lightweight-charts` (draws candles from our own data, fetches nothing), `geist` (font), `tailwindcss`.
 
 ## Deployment
@@ -237,8 +289,8 @@ GitHub Actions builds every image on each push (`.github/workflows/build.yml`).
 
 ## Known limitations
 
-- The market is in memory. A restart begins again from the seed, and clients recover by themselves.
-- One backend process only. Several would each have their own market.
+- Without Kafka the market is only in memory. A restart begins again from the seed, and clients recover by themselves.
+- With Kafka there is one engine and one Kafka broker. If either is down the market pauses until it is back.
 - Order book updates are not slowed by the tier, since only the chart is adaptive.
 - The tier is judged on round-trip time, not bandwidth. A client that cannot keep up is dropped and reconnects.
 - Only the newest 500 candles are available. Scrolling back does not load more.

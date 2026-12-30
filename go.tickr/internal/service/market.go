@@ -15,6 +15,8 @@ type Market struct {
 	mu      sync.RWMutex
 	feed    *Feed
 	candles *Candles
+
+	isLoaded bool // used only with Kafka: a saved state has been loaded
 }
 
 type Chart struct {
@@ -27,14 +29,14 @@ func NewMarket() *Market {
 	return &Market{feed: NewFeed(config.Seed), candles: NewCandles()}
 }
 
-func (m *Market) step(time int64) model.BookUpdate {
+func (m *Market) step(time int64) ([]model.Trade, model.BookUpdate) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	trades, update := m.feed.Step(time)
 	for _, trade := range trades {
 		m.candles.Add(trade)
 	}
-	return update
+	return trades, update
 }
 
 // BuildHistory uses the same generator and the same candle code as live data.
@@ -55,7 +57,8 @@ func (m *Market) Run(ctx context.Context, onStep func(model.BookUpdate)) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			onStep(m.step(time.Now().UnixMilli()))
+			_, update := m.step(time.Now().UnixMilli())
+			onStep(update)
 		}
 	}
 }

@@ -1,0 +1,50 @@
+# One engine, Kafka, and two servers that serve the same market.
+#   BACKEND=go docker compose -f docker-compose.kafka.yml up --build
+# Servers: http://localhost:4100 and http://localhost:4101. Web app: http://localhost:3400
+# The engine can be another language: ENGINE=go BACKEND=py docker compose ...
+name: tickr-kafka
+
+services:
+  kafka:
+    image: apache/kafka:3.9.1
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_LOG_RETENTION_HOURS: 24
+      KAFKA_HEAP_OPTS: -Xmx512m
+    volumes: ["kafka-data:/var/lib/kafka/data"]
+    healthcheck:
+      test: nc -z localhost 9092
+      interval: 2s
+      retries: 30
+
+  engine:
+    build: ./${ENGINE:-${BACKEND:-node}}.tickr
+    init: true
+    restart: on-failure
+    environment: { ROLE: engine, KAFKA_BROKER: "kafka:9092", SEED: 42 }
+    depends_on: { kafka: { condition: service_healthy } }
+
+  server:
+    build: ./${BACKEND:-node}.tickr
+    init: true
+    restart: on-failure
+    environment: { ROLE: server, KAFKA_BROKER: "kafka:9092" }
+    ports: ["4100-4101:4100"]
+    deploy: { replicas: 2 }
+    depends_on: { kafka: { condition: service_healthy } }
+
+  app:
+    build: ./app.tickr
+    ports: ["3400:3400"]
+
+volumes:
+  kafka-data:

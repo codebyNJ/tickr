@@ -49,6 +49,10 @@ func (c BookChange) MarshalJSON() ([]byte, error) {
 	return json.Marshal([]any{c.Side, c.Price, c.Qty})
 }
 
+func (c *BookChange) UnmarshalJSON(raw []byte) error {
+	return json.Unmarshal(raw, &[]any{&c.Side, &c.Price, &c.Qty})
+}
+
 type BookUpdate struct {
 	Type    string       `json:"type"`
 	Seq     int64        `json:"seq"`

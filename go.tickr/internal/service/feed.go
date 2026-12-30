@@ -132,6 +132,42 @@ func (f *Feed) Step(time int64) ([]model.Trade, model.BookUpdate) {
 	return trades, update
 }
 
+func (f *Feed) generator() model.Generator {
+	return model.Generator{Seed: f.seed, FairPrice: f.fairPrice, Activity: f.activity}
+}
+
+func (f *Feed) setGenerator(generator model.Generator) {
+	f.seed = generator.Seed
+	f.fairPrice = generator.FairPrice
+	f.activity = generator.Activity
+}
+
+func (f *Feed) loadState(state model.LogMessage) {
+	f.setGenerator(state.Generator)
+	f.tradeID = state.TradeID
+	f.bookSeq = state.Snapshot.Seq
+	clear(f.bids)
+	clear(f.asks)
+	for _, level := range state.Snapshot.Bids {
+		f.bids[level[0]] = level[1]
+	}
+	for _, level := range state.Snapshot.Asks {
+		f.asks[level[0]] = level[1]
+	}
+}
+
+// Repeats a step made by the engine.
+func (f *Feed) applyStep(step model.LogMessage) {
+	f.setGenerator(step.Generator)
+	if len(step.Trades) > 0 {
+		f.tradeID = step.Trades[len(step.Trades)-1].ID
+	}
+	f.bookSeq = step.Update.Seq
+	for _, change := range step.Update.Changes {
+		f.setLevel(&model.BookUpdate{}, change.Side, change.Price, change.Qty)
+	}
+}
+
 func (f *Feed) Snapshot() model.BookSnapshot {
 	snapshot := model.BookSnapshot{Symbol: config.Symbol, Seq: f.bookSeq, Bids: []model.PriceLevel{}, Asks: []model.PriceLevel{}}
 	for _, price := range slices.Backward(slices.Sorted(maps.Keys(f.bids))) {

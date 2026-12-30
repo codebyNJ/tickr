@@ -1,5 +1,9 @@
+import json
+
 from app.services.candles import Candles
+from app.services.engine import apply_message, state_message, step_message
 from app.services.feed import Feed
+from app.services.market import Market
 from app.services.tier import TierState
 
 START = 1_800_000_000_000
@@ -68,3 +72,17 @@ def test_seed_42_always_makes_the_same_market_in_every_language():
         trades, _ = feed.step(START)
         last = trades[-1] if trades else last
     assert last == {"id": 5897, "time": START, "price": 6411100, "qty": 1388, "side": "buy"}
+
+
+def test_a_server_rebuilds_the_same_market_from_the_log():
+    def send(message: dict) -> dict:
+        return json.loads(json.dumps(message))
+
+    engine, server = Market(), Market()
+    assert apply_message(server, send(step_message(engine, START))) is None  # no state yet
+    apply_message(server, send(state_message(engine)))
+    for i in range(700):
+        step = send(step_message(engine, START + i * 100))
+        apply_message(server, step)
+    assert apply_message(server, step) is None  # delivered twice
+    assert send(state_message(server)) == send(state_message(engine))

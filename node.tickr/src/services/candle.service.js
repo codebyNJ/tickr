@@ -53,4 +53,11 @@ function getDayStats() {
   }
 }
 
-module.exports = { addTrade, getCandles, getCandlesFrom, getTradesAfter, getDayStats }
+const getState = () => ({ candles, trades: recentTrades })
+
+function loadState(state) {
+  for (const interval of Object.keys(candles)) candles[interval] = state.candles[interval]
+  recentTrades.splice(0, recentTrades.length, ...state.trades)
+}
+
+module.exports = { addTrade, getCandles, getCandlesFrom, getTradesAfter, getDayStats, getState, loadState }

@@ -9,6 +9,10 @@ import (
 const (
 	Symbol = "BTC-USD"
 
+	KafkaTopic = "market"
+	// The engine saves the full state every 600 steps (1 minute), so a new process reads at most a minute of steps.
+	StepsBetweenStates = 600
+
 	// The market moves one step every 100 ms.
 	StepMs = 100
 
@@ -32,6 +36,12 @@ var (
 	HistoryHours = envInt("HISTORY_HOURS", 24)
 	CorsOrigin   = env("CORS_ORIGIN", "*")
 	MaxClients   = envInt("MAX_CLIENTS", 5000)
+
+	// all:    one process does everything, no Kafka needed
+	// engine: moves the market and writes every step to Kafka
+	// server: reads the steps from Kafka and serves browsers. Run as many as you need
+	Role        = env("ROLE", "all")
+	KafkaBroker = env("KAFKA_BROKER", "localhost:9092")
 )
 
 // Interval name -> length in milliseconds.

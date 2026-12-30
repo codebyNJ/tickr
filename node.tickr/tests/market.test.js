@@ -2,6 +2,7 @@ const test = require('node:test')
 const assert = require('node:assert/strict')
 const candles = require('../src/services/candle.service')
 const feed = require('../src/services/feed.service')
+const market = require('../src/services/market.service')
 const tiers = require('../src/services/tier.service')
 
 const START = 1_800_000_000_000
@@ -71,4 +72,17 @@ test('seed 42 always makes the same market, in every language', () => {
   let last
   for (let i = 0; i < 10_000; i++) last = feed.step(START).trades.at(-1) ?? last
   assert.deepEqual(last, { id: 5897, time: START, price: 6411100, qty: 1388, side: 'buy' })
+})
+
+test('a server rebuilds the same market from the log', () => {
+  const send = (message) => JSON.parse(JSON.stringify(message))
+  const state = send(market.getStateMessage())
+  const steps = Array.from({ length: 700 }, (_, i) => send(market.getStepMessage(market.runStep(START + i * 100))))
+  const expected = send(market.getStateMessage())
+
+  assert.equal(market.applyMessage(steps[0]), null) // no state yet
+  market.applyMessage(state)
+  steps.forEach(market.applyMessage)
+  assert.equal(market.applyMessage(steps.at(-1)), null) // delivered twice
+  assert.deepEqual(send(market.getStateMessage()), expected)
 })

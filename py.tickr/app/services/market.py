@@ -17,12 +17,13 @@ class Market:
     def __init__(self):
         self.feed = Feed(config.SEED)
         self.candles = Candles()
+        self.is_loaded = False  # used only with Kafka: a saved state has been loaded
 
-    def step(self, at: int) -> dict:
+    def step(self, at: int) -> tuple[list[dict], dict]:
         trades, book_update = self.feed.step(at)
         for trade in trades:
             self.candles.add(trade)
-        return book_update
+        return trades, book_update
 
     def build_history(self):
         """History comes from the same generator and the same candle code as live data."""
@@ -37,7 +38,8 @@ class Market:
         while True:
             next_step = max(next_step + config.STEP_MS / 1000, loop.time())
             await asyncio.sleep(next_step - loop.time())
-            on_step(self.step(now_ms()))
+            _, book_update = self.step(now_ms())
+            on_step(book_update)
 
 
 market = Market()
