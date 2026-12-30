@@ -4,7 +4,15 @@ const config = {
   historyHours: Number(process.env.HISTORY_HOURS ?? 24),
   corsOrigin: process.env.CORS_ORIGIN ?? '*',
 
-  symbol: 'BTC-USD',
+  // Markets in the watchlist. Prices are in cents.
+  symbols: {
+    'BTC-USD': { startPrice: 6_400_000, priceStep: 50 },
+    'ETH-USD': { startPrice: 320_000, priceStep: 5 },
+    'SOL-USD': { startPrice: 18_000, priceStep: 1 },
+    'LTC-USD': { startPrice: 8_500, priceStep: 1 },
+  },
+  defaultSymbol: 'BTC-USD',
+  stepsBetweenQuotes: 10,
 
   // The market moves one step every 100 ms.
   stepMs: 100,
@@ -27,6 +35,10 @@ const config = {
   stepUpMargin: 0.8,
   // Every 5 s without a report moves the connection down one tier.
   reportTimeoutMs: 5000,
+
+  // The web app sends about 2 messages a second.
+  maxMessagesPerSecond: 20,
+  maxClients: Number(process.env.MAX_CLIENTS ?? 5000),
 }
 
 module.exports = config

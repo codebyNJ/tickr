@@ -1,9 +1,12 @@
 import { create } from 'zustand'
-import type { Candle, DayStats, Interval, PriceLevel, TierName, Trade } from './types'
+import type { Candle, DayStats, Interval, PriceLevel, Quote, TierName, Trade } from './types'
 
 type MarketState = {
   status: 'connecting' | 'live' | 'reconnecting'
   staleSince: number | null
+
+  symbol: string
+  quotes: Quote[] // every market in the watchlist
 
   interval: Interval
   candles: Candle[]
@@ -33,6 +36,8 @@ type MarketState = {
 export const useMarketStore = create<MarketState>(() => ({
   status: 'connecting',
   staleSince: null,
+  symbol: 'BTC-USD',
+  quotes: [],
   interval: '1m',
   candles: [],
   isChartLive: false,

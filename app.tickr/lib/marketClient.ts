@@ -61,12 +61,32 @@ class MarketClient {
 
   // ---- Actions used by the UI ----
 
+  changeSymbol(symbol: string) {
+    if (symbol === store.getState().symbol) return
+    this.bookRequest.abort()
+    this.historyRequest.abort()
+    this.book.reset()
+    this.waitingCandles = []
+    store.setState({
+      symbol,
+      candles: [],
+      isChartLive: false,
+      chartError: null,
+      bids: [],
+      asks: [],
+      isBookLive: false,
+      trades: [],
+      stats: null,
+    })
+    this.subscribe()
+  }
+
   changeInterval(interval: Interval) {
     if (interval === store.getState().interval) return
     this.historyRequest.abort()
     this.waitingCandles = []
     store.setState({ interval, candles: [], isChartLive: false, chartError: null })
-    this.send({ type: 'subscribe', interval })
+    this.subscribe()
   }
 
   forceTier(tier: TierName | null) {
@@ -92,13 +112,12 @@ class MarketClient {
 
     socket.onopen = () => {
       if (socket !== this.socket) return
-      const { interval, forcedTier, pongDelay } = store.getState()
+      const { forcedTier, pongDelay } = store.getState()
       addLog('Connected')
       store.setState({ status: 'live' })
-      this.send({ type: 'subscribe', interval })
+      this.subscribe()
       if (forcedTier) this.forceTier(forcedTier)
       if (pongDelay) this.delayPongs(pongDelay)
-      this.loadBook()
     }
     socket.onmessage = (event) => {
       if (socket !== this.socket) return
@@ -156,6 +175,11 @@ class MarketClient {
     this.openSocket()
   }
 
+  private subscribe() {
+    const { symbol, interval } = store.getState()
+    this.send({ type: 'subscribe', symbol, interval })
+  }
+
   private send(message: object) {
     if (this.socket?.readyState === WebSocket.OPEN) this.socket.send(JSON.stringify(message))
   }
@@ -194,6 +218,11 @@ class MarketClient {
   // ---- Incoming messages ----
 
   private handleMessage(message: ServerMessage) {
+    // After switching market, a few messages of the old one can still arrive.
+    if (message.type === 'book' || message.type === 'chart' || message.type === 'subscribed') {
+      if (message.symbol !== store.getState().symbol) return
+    }
+
     switch (message.type) {
       case 'book':
         return this.handleBookUpdate(message)
@@ -203,6 +232,7 @@ class MarketClient {
         this.reconnectAttempts = 0
         this.waitingCandles = []
         store.setState({ trades: message.trades.toReversed(), stats: message.stats })
+        if (!this.book.isSynced()) this.loadBook()
         return this.loadHistory(message.interval)
 
       case 'chart':
@@ -225,6 +255,9 @@ class MarketClient {
           effectiveRate: null,
         })
         return
+
+      case 'quotes':
+        return store.setState({ quotes: message.quotes })
 
       case 'pong':
         return this.handlePong(message.id)
@@ -271,7 +304,7 @@ class MarketClient {
     this.bookRequest = request
 
     try {
-      const snapshot = await fetchBook(request.signal)
+      const snapshot = await fetchBook(store.getState().symbol, request.signal)
       if (request.signal.aborted) return
       if (!this.book.loadSnapshot(snapshot)) throw new Error('snapshot is too old')
       addLog(`Order book synced at #${snapshot.seq}`)
@@ -296,8 +329,8 @@ class MarketClient {
     this.historyRequest = request
 
     try {
-      const history = await fetchCandles(interval, request.signal)
-      if (request.signal.aborted) return // the interval changed while we were waiting
+      const history = await fetchCandles(store.getState().symbol, interval, request.signal)
+      if (request.signal.aborted) return // the interval or market changed while we were waiting
       const candles = mergeCandles(history, this.waitingCandles ?? [])
       this.waitingCandles = null
       store.setState({ candles, isChartLive: true, chartError: null })

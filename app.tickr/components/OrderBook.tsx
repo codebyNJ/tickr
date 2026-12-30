@@ -30,6 +30,7 @@ function BookRow({ row, side, largest }: { row: Row; side: Side; largest: number
 }
 
 export default function OrderBook() {
+  const symbol = useMarketStore((state) => state.symbol)
   const bids = useMarketStore((state) => state.bids)
   const asks = useMarketStore((state) => state.asks)
   const isBookLive = useMarketStore((state) => state.isBookLive)
@@ -46,7 +47,7 @@ export default function OrderBook() {
         <div className="flex h-full flex-col py-2 font-mono text-xs">
           <div className="grid grid-cols-3 px-4 pb-1 text-right font-sans text-muted">
             <span className="text-left">Price</span>
-            <span>Size (BTC)</span>
+            <span>Size ({symbol.split('-')[0]})</span>
             <span>Total</span>
           </div>
           <ul className="flex flex-1 flex-col">

@@ -3,6 +3,7 @@ import { useMarketStore } from '@/lib/marketStore'
 
 const STATUS = {
   connecting: { label: 'Connecting', dot: 'bg-warn' },
+  syncing: { label: 'Syncing', dot: 'bg-warn' },
   live: { label: 'Live', dot: 'bg-up' },
   reconnecting: { label: 'Reconnecting', dot: 'bg-down' },
 }
@@ -17,9 +18,11 @@ function Stat({ label, value }: { label: string; value: string }) {
 }
 
 export default function MarketHeader() {
+  const symbol = useMarketStore((state) => state.symbol)
   const trades = useMarketStore((state) => state.trades)
   const stats = useMarketStore((state) => state.stats)
-  const status = useMarketStore((state) => state.status)
+  // An open socket is not enough to say "Live": the order book must be in sync too.
+  const status = useMarketStore((state) => (state.status === 'live' && !state.isBookLive ? 'syncing' : state.status))
   const tier = useMarketStore((state) => state.tier)
   const staleSince = useMarketStore((state) => state.staleSince)
 
@@ -33,7 +36,7 @@ export default function MarketHeader() {
 
   return (
     <header className="flex flex-wrap items-center gap-x-8 gap-y-3 border-b border-line px-4 py-3">
-      <h1 className="text-lg font-semibold">BTC-USD</h1>
+      <h1 className="text-lg font-semibold">{symbol}</h1>
 
       <div className={`flex items-baseline gap-3 transition-opacity ${isStale ? 'opacity-40' : ''}`}>
         <span data-testid="price" className={`font-mono text-3xl ${isUp ? 'text-up' : 'text-down'}`}>
@@ -51,7 +54,7 @@ export default function MarketHeader() {
         <dl className={`flex gap-6 transition-opacity ${isStale ? 'opacity-40' : ''}`}>
           <Stat label="24h high" value={formatPrice(stats.high)} />
           <Stat label="24h low" value={formatPrice(stats.low)} />
-          <Stat label="24h volume (BTC)" value={formatVolume(stats.volume)} />
+          <Stat label={`24h volume (${symbol.split('-')[0]})`} value={formatVolume(stats.volume)} />
         </dl>
       )}
 

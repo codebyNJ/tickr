@@ -109,6 +109,7 @@ export default function CandleChart() {
     if (first !== drawn.current.first || last === undefined) {
       priceSeries.current?.setData(candles.map(toBar))
       volumeSeries.current?.setData(candles.map(toVolumeBar))
+      priceSeries.current?.priceScale().setAutoScale(true) // another market has other prices
       chart.current?.timeScale().setVisibleLogicalRange({ from: candles.length - 90, to: candles.length + 4 })
     } else {
       for (const candle of candles.filter((c) => c.time >= drawn.current.last!)) {
