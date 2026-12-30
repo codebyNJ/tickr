@@ -1,34 +1,27 @@
 # Tickr
 
-One simulated crypto market (BTC-USD) with a live chart that sends fewer updates to slow connections, without ever changing the candles themselves.
-
-The backend is written three times, in Node.js, Go and Python. All three speak the same protocol and use the same seeded generator, so for the same seed they produce the same trades, the same book and the same candles. The web app works with any of them.
+A simulated crypto market with a live chart that sends fewer updates to slow connections, without ever changing the candles themselves.
 
 | Folder | What it is |
 |---|---|
 | `node.tickr/` | Backend in Node.js: Express and `ws` |
-| `go.tickr/` | Backend in Go: standard library and `coder/websocket` |
-| `py.tickr/` | Backend in Python: FastAPI and Uvicorn |
 | `app.tickr/` | Web app: Next.js (App Router), TypeScript, Zustand, Tailwind |
 | `docs/demo.mp4` | Screen recording |
 
 ## Run it
 
-With Docker, one command starts a backend and the web app:
+With Docker, one command starts the backend and the web app:
 
 ```bash
-BACKEND=go docker compose up --build      # or node, or py
+docker compose up --build
 ```
 
 Open http://localhost:3400. The backend is at http://localhost:4100 and ws://localhost:4100/ws.
 
-Without Docker, start one backend and the web app in two terminals:
+Without Docker (needs Node.js 22 or newer), use two terminals:
 
 ```bash
-cd node.tickr && npm install && npm run dev          # Node.js 22+
-cd go.tickr && go run ./cmd/tickr                    # Go 1.26+
-cd py.tickr && uv run python -m app.main             # uv, Python 3.13+. Takes about 8 s to build history
-
+cd node.tickr && npm install && npm run dev
 cd app.tickr && npm install && npm run dev
 ```
 
@@ -42,22 +35,20 @@ The web app finds the backend through one variable, `NEXT_PUBLIC_API_URL`. The W
 | `SEED` | `42` | Same seed gives the same sequence of trades and book changes |
 | `HISTORY_HOURS` | `24` | History made at startup. `0` shows the empty-history state |
 | `CORS_ORIGIN` | `*` | Origin allowed to call REST |
+| `MAX_CLIENTS` | `5000` | Most connections at once |
 
 ## Architecture
 
-Each backend has the same parts:
-
-| Part | Node.js (`src/`) | Go (`internal/`) | Python (`app/`) |
-|---|---|---|---|
-| Every number you might tune | `config/index.js` | `config/config.go` | `config.py` |
-| Makes trades and the book | `services/feed.service.js` | `service/feed.go` | `services/feed.py` |
-| Turns trades into candles | `services/candle.service.js` | `service/candles.go` | `services/candles.py` |
-| Decides each connection's tier | `services/tier.service.js` | `service/tier.go` | `services/tier.py` |
-| Runs the feed | `services/market.service.js` | `service/market.go` | `services/market.py` |
-| REST | `routes/v1/market/` | `handler/rest.go` | `routes/market.py` |
-| WebSocket | `socket/market.socket.js` | `handler/hub.go`, `client.go` | `socket.py` |
-
-And the web app:
+```
+node.tickr/src
+  config/index.js                every number you might tune
+  services/feed.service.js       makes trades and the order book
+  services/candle.service.js     turns trades into candles
+  services/tier.service.js       decides each connection's tier
+  services/market.service.js     runs all four markets
+  routes/v1/market/              REST
+  socket/market.socket.js        WebSocket
+```
 
 ```
 app.tickr
@@ -72,29 +63,34 @@ app.tickr
   lib/messages.ts             checks incoming messages
 ```
 
-### How each backend handles many clients at once
-
-- **Node.js** runs one piece of code at a time. A market step always finishes before a request is answered, so nobody sees a half-finished book. No locks are needed.
-- **Python** works the same way on one `asyncio` event loop. Each client has its own queue and a task that empties it, so waiting for a slow client never delays the others.
-- **Go** runs in parallel on all CPU cores. One goroutine moves the market and a read-write lock protects it. Each client has one goroutine that owns all of that client's state, and the others reach it only through channels. A client whose channel is full is dropped and starts again from a snapshot, so the market never waits for anyone.
-
 Data flows one way: backend → `marketClient` → store → components.
+
+Node.js runs one piece of code at a time. A market step always finishes before a request is answered, so nobody sees a half-finished book, and no locks are needed.
 
 **App Router**, because it is the Next.js default and this is one page. The page is a client component since everything on it is live. The layout stays on the server.
 
 **Zustand** for state, because the data arrives outside React, from a socket. The client can write to the store without hooks, and each component subscribes only to the values it shows. An order book change does not re-render the chart. React Context would re-render everything about 20 times a second.
+
+## Watchlist
+
+A strip under the header shows four markets: BTC, ETH, SOL and LTC. Each has its own feed, book and candles, made by the same code (`createFeed` and `createCandles`).
+
+- **Click** a market to open it. The same connection is used, so the tier and its measurements carry on.
+- **Drag** a market to move it, or focus it and press **Shift + left or right arrow**. The order is saved in the browser (`lib/watchlist.ts`).
+- Prices in the strip update once a second on every tier.
+- Book and chart messages carry their `symbol`, so messages of the old market that arrive after a switch are ignored.
 
 ## Generated data
 
 The market moves one step every 100 ms:
 
 1. The fair price moves by a small random amount.
-2. The book moves to surround it: 20 bids and 20 asks, one price step ($0.50) apart. One size changes on each side.
+2. The book moves to surround it: 20 bids and 20 asks, one price step apart ($0.50 for BTC-USD). One size changes on each side.
 3. Zero to three trades happen. A buy takes from the lowest ask, a sell takes from the highest bid, so trades and book always agree.
 
 All randomness comes from one seeded generator. Trade number N always has the same price, quantity and side for the same seed. Timestamps follow the real clock. History uses the same code with past timestamps.
 
-**Precision:** prices are whole cents and quantities are whole 0.0001 BTC units, on the server, on the wire and in the browser. Whole numbers add up exactly. They become decimals only when shown (`lib/format.ts`).
+**Precision:** prices are whole cents and quantities are whole 0.0001 units of the coin, on the server, on the wire and in the browser. Whole numbers add up exactly. They become decimals only when shown (`lib/format.ts`).
 
 **Ordering:** trades have an `id` that goes up by one. Book updates have a `seq` that goes up by one. Candles carry `lastTradeId`, so the newer of two versions is always clear. All times are UTC milliseconds.
 
@@ -102,8 +98,8 @@ All randomness comes from one seeded generator. Trade number N always has the sa
 
 | Request | Returns |
 |---|---|
-| `GET /api/v1/market/book` | `{ symbol, seq, bids: [[price, qty]], asks: [[price, qty]] }`, best price first |
-| `GET /api/v1/market/candles?interval=1m` | `{ symbol, interval, candles }`, up to 500, oldest first. Intervals: `10s`, `1m`, `5m` |
+| `GET /api/v1/market/book` | `{ symbol, seq, bids: [[price, qty]], asks: [[price, qty]] }`, best price first. Add `?symbol=ETH-USD` for another market |
+| `GET /api/v1/market/candles?interval=1m` | `{ symbol, interval, candles }`, up to 500, oldest first. Intervals: `10s`, `1m`, `5m`. Also takes `symbol` |
 | `GET /health` | `{ ok: true }` |
 
 ## WebSocket (`/ws`)
@@ -112,7 +108,7 @@ JSON messages, each with a `type`.
 
 | Browser sends | Meaning |
 |---|---|
-| `{ type: "subscribe", interval }` | Choose the candle interval. Send again to change it |
+| `{ type: "subscribe", symbol, interval }` | Choose the market and candle interval. Send again to change them. Without `symbol` it is BTC-USD |
 | `{ type: "ping", id }` | Answered at once with `pong` |
 | `{ type: "report", latency, jitter }` | Measurements in ms |
 | `{ type: "forceTier", tier }` | `full`, `degraded`, `minimal`, or `null` for automatic |
@@ -120,9 +116,10 @@ JSON messages, each with a `type`.
 
 | Server sends | Meaning |
 |---|---|
-| `{ type: "book", seq, changes: [[side, price, qty]] }` | Every step. A quantity of 0 removes the price |
-| `{ type: "subscribed", interval, trades, stats }` | Subscription is active, with the latest 30 trades |
-| `{ type: "chart", interval, candles, trades, stats }` | Paced by the tier |
+| `{ type: "book", symbol, seq, changes: [[side, price, qty]] }` | Every step. A quantity of 0 removes the price |
+| `{ type: "subscribed", symbol, interval, trades, stats }` | Subscription is active, with the latest 30 trades |
+| `{ type: "chart", symbol, interval, candles, trades, stats }` | Paced by the tier |
+| `{ type: "quotes", quotes: [{ symbol, price, open }] }` | Watchlist prices, once a second |
 | `{ type: "tier", tier, automaticTier, isForced, updatesPerSecond }` | Sent when any of these change |
 | `{ type: "pong", id }`, `{ type: "error", error }` | |
 
@@ -147,7 +144,7 @@ Why these numbers: 10 per second matches the market step and looks continuous. 2
 
 These are upper limits. If no trade happened, nothing is sent. That is why the full tier usually shows 6 to 9 per second.
 
-**Hysteresis** (the tier file in each backend):
+**Hysteresis** (`tier.service.js`):
 
 - Down one tier after **3 bad reports in a row** (about 3 s).
 - Up one tier after **5 good reports in a row** (about 5 s). Good means under **80%** of the better tier's limits, so going from degraded to full needs 120 ms and 40 ms.
@@ -171,7 +168,7 @@ Changing the interval cancels the old history request, and a reply that still ar
 
 ## Order book synchronization
 
-1. Updates start arriving when the socket opens. Hold them.
+1. Updates of the chosen market start arriving after `subscribed`. Hold them.
 2. Request the REST snapshot.
 3. Skip held updates that the snapshot already includes. Apply the rest in order.
 4. After that, each update must be exactly the previous `seq` + 1. Older ones are ignored. If one is missing, the book is marked stale, a new snapshot is requested, and updates are held again.
@@ -181,10 +178,11 @@ Changing the interval cancels the old history request, and a reply that still ar
 - After a drop, the browser waits 0.5 s, 1 s, 2 s and so on up to 10 s, with some randomness. It reconnects at once when the network comes back.
 - If the browser reports it is offline, or nothing arrives for 3 s, the connection is treated as dead. The book sends 10 updates a second, so silence is never normal. A new connection gets 10 s to open.
 - On reconnect it subscribes again, then reloads history and the book.
+- The header says "Live" only when the order book is in sync too. Until then it says "Syncing".
 - Old values stay visible but dimmed, with a "Stale" label and the time they are from. Each panel clears only when its own data is fresh.
 - **Hidden tab:** pings stop, so the server moves the connection to minimal after about 10 s. When the tab returns, pings start again and the tier climbs back. If the browser had frozen the tab, it reconnects.
 - **Bad messages** are logged and skipped, on both sides.
-- **Clean up:** leaving the page closes the socket, stops the timers and cancels requests. The server drops connections that stop answering its own 30 s ping, or that fall too far behind (1 MB in Node.js, 10 s in Go, 300 messages in Python).
+- **Clean up:** leaving the page closes the socket, stops the timers and cancels requests. The server drops connections that stop answering its own 30 s ping, or that fall more than 1 MB behind.
 
 ## Debug controls
 
@@ -198,28 +196,41 @@ They affect only your own connection.
 | Send bad message | The server sends broken JSON |
 | Drop connection | The server cuts the connection |
 
+## Limits
+
+- A REST request that does not answer within 5 s fails and is tried again.
+- A connection that sends more than 20 messages in a second is closed (code 1008). The web app sends about 2.
+- The server takes 5,000 connections (`MAX_CLIENTS`). After that, new ones are asked to come back later (code 1013).
+- If the server clock steps back, trades join the newest candle, so candles never go out of order.
+- Unknown markets, tiers, intervals, actions and message types get an `error` reply.
+
+## Tests
+
+```bash
+cd node.tickr && npm test
+cd app.tickr && npm test
+```
+
+The backend tests cover tiers (stepping down, stepping up, missing reports, forced), candle values when the clock steps back, the same seed giving the same market, and all four markets. The web app tests the order book's snapshot, missing-update recovery and duplicate handling, plus candles, latency, message checks and watchlist order.
+
 ## Packages
 
-- Node.js: `express`, `ws`, `cors`.
-- Go: `github.com/coder/websocket`. Everything else is the standard library.
-- Python: `fastapi`, `uvicorn`.
+- Backend: `express`, `ws`, `cors`.
 - Web app: `next`, `react`, `zustand` (state), `lightweight-charts` (draws candles from our own data, fetches nothing), `geist` (font), `tailwindcss`.
 
 ## Deployment
 
 The two parts deploy separately. The backend needs a host that keeps one process running, because the market lives in memory and sockets stay open. Serverless hosting does not fit it.
 
-- **Backend on Render:** New → Blueprint → choose this repo. `render.yaml` and the backend's `Dockerfile` do the rest. It deploys the Go version; change `rootDir` for another one. Set `CORS_ORIGIN` to the web app's address. Any other Docker host works too.
+- **Backend on Render:** New → Blueprint → choose this repo. `render.yaml` and the backend's `Dockerfile` do the rest. Set `CORS_ORIGIN` to the web app's address. Any other Docker host works too.
 - **Web app on Vercel:** import the repo, set the root directory to `app.tickr`, and set `NEXT_PUBLIC_API_URL` to the backend's `https://` address. It is read at build time, so redeploy after changing it.
 
 GitHub Actions builds every image on each push (`.github/workflows/build.yml`).
 
 ## Known limitations
 
-- The market is in memory. A restart begins again from the seed, and clients recover by themselves.
-- One backend process only. Several would each have their own market.
+- The market is only in memory. A restart begins again from the seed, and clients recover by themselves.
+- One backend process only. Several would each have their own market. In a test on one laptop, 2,000 browsers used about a third of one CPU core.
 - Order book updates are not slowed by the tier, since only the chart is adaptive.
 - The tier is judged on round-trip time, not bandwidth. A client that cannot keep up is dropped and reconnects.
 - Only the newest 500 candles are available. Scrolling back does not load more.
-- One symbol, so there is no watchlist.
-- There are no automated tests in this repository.

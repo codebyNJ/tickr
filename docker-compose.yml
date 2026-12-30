@@ -1,8 +1,7 @@
-# Pick a backend with BACKEND=node, go or py. All three behave the same.
-#   BACKEND=go docker compose up --build
+# docker compose up --build
 services:
   api:
-    build: ./${BACKEND:-node}.tickr
+    build: ./node.tickr
     init: true
     ports: ["4100:4100"]
     environment:
