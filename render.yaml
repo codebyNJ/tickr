@@ -1,0 +1,13 @@
+# Render blueprint for the backend. Change rootDir to node.tickr or py.tickr to deploy another one. The frontend is deployed separately on Vercel.
+services:
+  - type: web
+    name: tickr-api
+    runtime: docker
+    rootDir: go.tickr
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: SEED
+        value: 42
+      - key: CORS_ORIGIN
+        sync: false

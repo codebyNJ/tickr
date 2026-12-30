@@ -1,0 +1,22 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md', 'docs/**']
+  pull_request:
+    paths-ignore: ['**.md', 'docs/**']
+
+permissions:
+  contents: read
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      matrix:
+        folder: [node.tickr, go.tickr, py.tickr, app.tickr]
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build ${{ matrix.folder }}
