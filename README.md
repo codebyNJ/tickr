@@ -2,6 +2,10 @@
 
 A simulated crypto market with a live chart that sends fewer updates to slow connections, without ever changing the candles themselves.
 
+**Live:** https://tickr-blue.vercel.app (backend: https://tickr-api-v3p1.onrender.com)
+
+The backend is on Render's free plan, which sleeps after 15 minutes without traffic. The first visit after that can take about a minute to connect.
+
 | Folder | What it is |
 |---|---|
 | `node.tickr/` | Backend in Node.js: Express and `ws` |

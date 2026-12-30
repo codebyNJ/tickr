@@ -5,6 +5,7 @@ services:
     runtime: docker
     rootDir: node.tickr
     plan: free
+    region: singapore
     healthCheckPath: /health
     envVars:
       - key: SEED
