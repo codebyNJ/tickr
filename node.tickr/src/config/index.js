@@ -1,0 +1,32 @@
+const config = {
+  port: Number(process.env.PORT ?? 4100),
+  seed: Number(process.env.SEED ?? 42),
+  historyHours: Number(process.env.HISTORY_HOURS ?? 24),
+  corsOrigin: process.env.CORS_ORIGIN ?? '*',
+
+  symbol: 'BTC-USD',
+
+  // The market moves one step every 100 ms.
+  stepMs: 100,
+
+  // Interval name -> length in milliseconds.
+  intervals: { '10s': 10_000, '1m': 60_000, '5m': 300_000 },
+  maxCandles: 500,
+  maxTrades: 30,
+
+  // Best to worst. A chart update is sent every `everySteps` market steps.
+  // A connection fits a tier while latency and jitter stay under its limits.
+  tiers: [
+    { name: 'full', everySteps: 1, maxLatency: 150, maxJitter: 50 },
+    { name: 'degraded', everySteps: 5, maxLatency: 400, maxJitter: 150 },
+    { name: 'minimal', everySteps: 20, maxLatency: Infinity, maxJitter: Infinity },
+  ],
+  badReportsToStepDown: 3,
+  goodReportsToStepUp: 5,
+  // To step up, a report must be under 80% of the better tier's limits.
+  stepUpMargin: 0.8,
+  // Every 5 s without a report moves the connection down one tier.
+  reportTimeoutMs: 5000,
+}
+
+module.exports = config
