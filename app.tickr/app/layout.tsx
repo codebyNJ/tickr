@@ -4,7 +4,7 @@ import { GeistSans } from 'geist/font/sans'
 import './globals.css'
 
 export const metadata: Metadata = {
-  title: 'Tickr: BTC-USD',
+  title: 'Tickr',
   description: 'A simulated crypto market with chart updates that adapt to your connection',
 }
 

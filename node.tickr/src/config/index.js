@@ -13,7 +13,15 @@ const config = {
   // The engine saves the full state every 600 steps (1 minute), so a new process reads at most a minute of steps.
   stepsBetweenStates: 600,
 
-  symbol: 'BTC-USD',
+  // Markets in the watchlist. Prices are in cents. With Kafka only the default one runs.
+  symbols: {
+    'BTC-USD': { startPrice: 6_400_000, priceStep: 50 },
+    'ETH-USD': { startPrice: 320_000, priceStep: 5 },
+    'SOL-USD': { startPrice: 18_000, priceStep: 1 },
+    'LTC-USD': { startPrice: 8_500, priceStep: 1 },
+  },
+  defaultSymbol: 'BTC-USD',
+  stepsBetweenQuotes: 10,
 
   // The market moves one step every 100 ms.
   stepMs: 100,

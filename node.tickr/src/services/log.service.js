@@ -18,7 +18,7 @@ async function openLog() {
 
 // Waits until Kafka has stored the message.
 async function append(message) {
-  await producer.send({ topic, messages: [{ key: config.symbol, value: JSON.stringify(message) }] })
+  await producer.send({ topic, messages: [{ key: config.defaultSymbol, value: JSON.stringify(message) }] })
 }
 
 // Reads from far enough back to include at least one saved state, then keeps following.

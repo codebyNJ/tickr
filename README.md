@@ -1,8 +1,8 @@
 # Tickr
 
-One simulated crypto market (BTC-USD) with a live chart that sends fewer updates to slow connections, without ever changing the candles themselves.
+A simulated crypto market with a live chart that sends fewer updates to slow connections, without ever changing the candles themselves.
 
-The backend is written three times, in Node.js, Go and Python. All three speak the same protocol and use the same seeded generator, so for the same seed they produce the same trades, the same book and the same candles. The web app works with any of them.
+The backend is written three times, in Node.js, Go and Python. All three speak the same protocol and use the same seeded generator, so for the same seed they produce the same BTC-USD trades, book and candles. The web app works with any of them. The Node.js one also has three more markets, for the watchlist.
 
 | Folder | What it is |
 |---|---|
@@ -88,17 +88,28 @@ Data flows one way: backend → `marketClient` → store → components.
 
 **Zustand** for state, because the data arrives outside React, from a socket. The client can write to the store without hooks, and each component subscribes only to the values it shows. An order book change does not re-render the chart. React Context would re-render everything about 20 times a second.
 
+## Watchlist
+
+With the Node.js backend, a strip under the header shows four markets: BTC, ETH, SOL and LTC. Each has its own feed, book and candles, made by the same code (`createFeed` and `createCandles`).
+
+- **Click** a market to open it. The same connection is used, so the tier and its measurements carry on.
+- **Drag** a market to move it, or focus it and press **Shift + left or right arrow**. The order is saved in the browser (`lib/watchlist.ts`).
+- Prices in the strip update once a second on every tier.
+- Book and chart messages carry their `symbol`, so messages of the old market that arrive after a switch are ignored.
+
+Go, Python and the Kafka setup run BTC-USD only. The web app hides the strip when there is only one market.
+
 ## Generated data
 
 The market moves one step every 100 ms:
 
 1. The fair price moves by a small random amount.
-2. The book moves to surround it: 20 bids and 20 asks, one price step ($0.50) apart. One size changes on each side.
+2. The book moves to surround it: 20 bids and 20 asks, one price step apart ($0.50 for BTC-USD). One size changes on each side.
 3. Zero to three trades happen. A buy takes from the lowest ask, a sell takes from the highest bid, so trades and book always agree.
 
 All randomness comes from one seeded generator. Trade number N always has the same price, quantity and side for the same seed. Timestamps follow the real clock. History uses the same code with past timestamps.
 
-**Precision:** prices are whole cents and quantities are whole 0.0001 BTC units, on the server, on the wire and in the browser. Whole numbers add up exactly. They become decimals only when shown (`lib/format.ts`).
+**Precision:** prices are whole cents and quantities are whole 0.0001 units of the coin, on the server, on the wire and in the browser. Whole numbers add up exactly. They become decimals only when shown (`lib/format.ts`).
 
 **Ordering:** trades have an `id` that goes up by one. Book updates have a `seq` that goes up by one. Candles carry `lastTradeId`, so the newer of two versions is always clear. All times are UTC milliseconds.
 
@@ -106,8 +117,8 @@ All randomness comes from one seeded generator. Trade number N always has the sa
 
 | Request | Returns |
 |---|---|
-| `GET /api/v1/market/book` | `{ symbol, seq, bids: [[price, qty]], asks: [[price, qty]] }`, best price first |
-| `GET /api/v1/market/candles?interval=1m` | `{ symbol, interval, candles }`, up to 500, oldest first. Intervals: `10s`, `1m`, `5m` |
+| `GET /api/v1/market/book` | `{ symbol, seq, bids: [[price, qty]], asks: [[price, qty]] }`, best price first. Add `?symbol=ETH-USD` for another market (Node.js) |
+| `GET /api/v1/market/candles?interval=1m` | `{ symbol, interval, candles }`, up to 500, oldest first. Intervals: `10s`, `1m`, `5m`. Also takes `symbol` |
 | `GET /health` | `{ ok: true }` |
 
 ## WebSocket (`/ws`)
@@ -116,7 +127,7 @@ JSON messages, each with a `type`.
 
 | Browser sends | Meaning |
 |---|---|
-| `{ type: "subscribe", interval }` | Choose the candle interval. Send again to change it |
+| `{ type: "subscribe", symbol, interval }` | Choose the market and candle interval. Send again to change them. Without `symbol` it is BTC-USD |
 | `{ type: "ping", id }` | Answered at once with `pong` |
 | `{ type: "report", latency, jitter }` | Measurements in ms |
 | `{ type: "forceTier", tier }` | `full`, `degraded`, `minimal`, or `null` for automatic |
@@ -127,6 +138,7 @@ JSON messages, each with a `type`.
 | `{ type: "book", seq, changes: [[side, price, qty]] }` | Every step. A quantity of 0 removes the price |
 | `{ type: "subscribed", interval, trades, stats }` | Subscription is active, with the latest 30 trades |
 | `{ type: "chart", interval, candles, trades, stats }` | Paced by the tier |
+| `{ type: "quotes", quotes: [{ symbol, price, open }] }` | Watchlist prices, once a second. Node.js only |
 | `{ type: "tier", tier, automaticTier, isForced, updatesPerSecond }` | Sent when any of these change |
 | `{ type: "pong", id }`, `{ type: "error", error }` | |
 
@@ -269,7 +281,7 @@ cd py.tickr && uv run pytest
 cd app.tickr && npm test
 ```
 
-The three backends have the same seven tests: stepping down, stepping up, missing reports, forced tiers, candle values, one that checks all three make the same market, and one that rebuilds the market from the Kafka messages. The web app tests the order book's snapshot, missing-update recovery and duplicate handling, plus candles, latency and message checks.
+The three backends have the same seven tests: stepping down, stepping up, missing reports, forced tiers, candle values, one that checks all three make the same market, and one that rebuilds the market from the Kafka messages. Node.js has one more, for the four markets. The web app tests the order book's snapshot, missing-update recovery and duplicate handling, plus candles, latency, message checks and watchlist order.
 
 ## Packages
 
@@ -282,7 +294,7 @@ The three backends have the same seven tests: stepping down, stepping up, missin
 
 The two parts deploy separately. The backend needs a host that keeps one process running, because the market lives in memory and sockets stay open. Serverless hosting does not fit it.
 
-- **Backend on Render:** New → Blueprint → choose this repo. `render.yaml` and the backend's `Dockerfile` do the rest. It deploys the Go version; change `rootDir` for another one. Set `CORS_ORIGIN` to the web app's address. Any other Docker host works too.
+- **Backend on Render:** New → Blueprint → choose this repo. `render.yaml` and the backend's `Dockerfile` do the rest. It deploys the Node.js version; change `rootDir` for another one. Set `CORS_ORIGIN` to the web app's address. Any other Docker host works too.
 - **Web app on Vercel:** import the repo, set the root directory to `app.tickr`, and set `NEXT_PUBLIC_API_URL` to the backend's `https://` address. It is read at build time, so redeploy after changing it.
 
 GitHub Actions builds every image on each push (`.github/workflows/build.yml`).
@@ -294,4 +306,4 @@ GitHub Actions builds every image on each push (`.github/workflows/build.yml`).
 - Order book updates are not slowed by the tier, since only the chart is adaptive.
 - The tier is judged on round-trip time, not bandwidth. A client that cannot keep up is dropped and reconnects.
 - Only the newest 500 candles are available. Scrolling back does not load more.
-- One symbol, so there is no watchlist.
+- The watchlist needs the Node.js backend in one process. With Kafka, each market would get its own engine and partition.

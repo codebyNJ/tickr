@@ -15,15 +15,15 @@ async function getJson(path: string, cancel: AbortSignal) {
   return response.json()
 }
 
-export async function fetchBook(signal: AbortSignal): Promise<BookSnapshot> {
-  const book = await getJson('/book', signal)
+export async function fetchBook(symbol: string, signal: AbortSignal): Promise<BookSnapshot> {
+  const book = await getJson(`/book?symbol=${symbol}`, signal)
   const isValid = Number.isSafeInteger(book?.seq) && book.bids?.every(isPriceLevel) && book.asks?.every(isPriceLevel)
   if (!isValid) throw new Error('Order book snapshot is not valid')
   return book
 }
 
-export async function fetchCandles(interval: Interval, signal: AbortSignal): Promise<Candle[]> {
-  const body = await getJson(`/candles?interval=${interval}`, signal)
+export async function fetchCandles(symbol: string, interval: Interval, signal: AbortSignal): Promise<Candle[]> {
+  const body = await getJson(`/candles?symbol=${symbol}&interval=${interval}`, signal)
   if (!Array.isArray(body?.candles)) throw new Error('Candle history is not valid')
   return body.candles.filter(isCandle)
 }

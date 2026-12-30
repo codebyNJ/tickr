@@ -1,6 +1,6 @@
 const { WebSocketServer, WebSocket } = require('ws')
 const config = require('../config')
-const candleService = require('../services/candle.service')
+const { getQuotes, markets } = require('../services/market.service')
 const tierService = require('../services/tier.service')
 
 const MAX_WAITING_BYTES = 1_000_000
@@ -19,24 +19,29 @@ function sendTierIfChanged(client) {
   send(client, message)
 }
 
-function subscribe(client, interval) {
-  const trades = candleService.getTradesAfter(0)
+function subscribe(client, symbol, interval) {
+  const { candles } = markets[symbol]
+  const trades = candles.getTradesAfter(0)
+  client.symbol = symbol
   client.interval = interval
   client.lastTradeId = trades.at(-1)?.id ?? 0
-  client.lastCandleTime = candleService.getCandles(interval).at(-1)?.time ?? 0
-  send(client, { type: 'subscribed', interval, trades, stats: candleService.getDayStats() })
+  client.lastCandleTime = candles.getCandles(interval).at(-1)?.time ?? 0
+  send(client, { type: 'subscribed', symbol, interval, trades, stats: candles.getDayStats() })
+  send(client, { type: 'quotes', quotes: getQuotes() })
 }
 
 // Sends every candle touched since the last update. If a candle closed in between,
 // its final values go out together with the new one, so slow tiers lose nothing.
 function sendChart(client) {
-  const trades = candleService.getTradesAfter(client.lastTradeId)
+  const { symbol, interval } = client
+  const market = markets[symbol].candles
+  const trades = market.getTradesAfter(client.lastTradeId)
   if (trades.length === 0) return
 
-  const candles = candleService.getCandlesFrom(client.interval, client.lastCandleTime)
+  const candles = market.getCandlesFrom(interval, client.lastCandleTime)
   client.lastTradeId = trades.at(-1).id
   client.lastCandleTime = candles.at(-1).time
-  send(client, { type: 'chart', interval: client.interval, candles, trades, stats: candleService.getDayStats() })
+  send(client, { type: 'chart', symbol, interval, candles, trades, stats: market.getDayStats() })
 }
 
 // Debug actions only touch the connection that asked for them.
@@ -70,11 +75,14 @@ function handleMessage(client, raw) {
   }
 
   switch (message?.type) {
-    case 'subscribe':
+    case 'subscribe': {
+      const symbol = message.symbol ?? config.defaultSymbol
+      if (!Object.hasOwn(markets, symbol)) return send(client, { type: 'error', error: 'Unknown symbol' })
       if (!Object.hasOwn(config.intervals, message.interval)) {
         return send(client, { type: 'error', error: 'Unknown interval' })
       }
-      return subscribe(client, message.interval)
+      return subscribe(client, symbol, message.interval)
+    }
 
     case 'ping': {
       const pong = { type: 'pong', id: message.id }
@@ -115,6 +123,7 @@ function attachMarketSocket(server) {
     const client = {
       socket,
       isAlive: true,
+      symbol: config.defaultSymbol,
       interval: null,
       lastTradeId: 0,
       lastCandleTime: 0,
@@ -144,9 +153,10 @@ function attachMarketSocket(server) {
   }, HEARTBEAT_MS)
   wss.on('close', () => clearInterval(heartbeat))
 
-  function onMarketStep(bookUpdate) {
+  function onMarketStep(bookUpdates) {
     stepCount += 1
     const now = Date.now()
+    const quotes = stepCount % config.stepsBetweenQuotes === 0 ? getQuotes() : null
 
     for (const client of clients) {
       // Too far behind: let it reconnect and start from a fresh snapshot.
@@ -156,7 +166,8 @@ function attachMarketSocket(server) {
       }
 
       if (client.skipNextBookUpdate) client.skipNextBookUpdate = false
-      else send(client, bookUpdate)
+      else send(client, bookUpdates[client.symbol])
+      if (quotes && client.interval) send(client, { type: 'quotes', quotes })
 
       tierService.checkMissingReports(client.tier, now)
       sendTierIfChanged(client)

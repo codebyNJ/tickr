@@ -1,4 +1,4 @@
-// Prices are whole cents. Quantities are whole 0.0001 BTC units. Times are UTC milliseconds.
+// Prices are whole cents. Quantities are whole 0.0001 units (of BTC, ETH, ...). Times are UTC milliseconds.
 
 export type Interval = '10s' | '1m' | '5m'
 export type TierName = 'full' | 'degraded' | 'minimal'
@@ -25,13 +25,16 @@ export type Candle = {
 
 export type DayStats = { open: number; high: number; low: number; volume: number }
 
+export type Quote = { symbol: string; price: number | null; open: number | null }
+
 export type BookSnapshot = { seq: number; bids: PriceLevel[]; asks: PriceLevel[] }
-export type BookUpdate = { type: 'book'; seq: number; changes: [side: Side, price: number, qty: number][] }
+export type BookUpdate = { type: 'book'; symbol?: string; seq: number; changes: [side: Side, price: number, qty: number][] }
 
 export type ServerMessage =
   | BookUpdate
-  | { type: 'subscribed'; interval: Interval; trades: Trade[]; stats: DayStats | null }
-  | { type: 'chart'; interval: Interval; candles: Candle[]; trades: Trade[]; stats: DayStats | null }
+  | { type: 'subscribed'; symbol?: string; interval: Interval; trades: Trade[]; stats: DayStats | null }
+  | { type: 'chart'; symbol?: string; interval: Interval; candles: Candle[]; trades: Trade[]; stats: DayStats | null }
   | { type: 'tier'; tier: TierName; automaticTier: TierName; isForced: boolean; updatesPerSecond: number }
+  | { type: 'quotes'; quotes: Quote[] }
   | { type: 'pong'; id: number }
   | { type: 'error'; error: string }

@@ -1,4 +1,4 @@
-import type { BookUpdate, Candle, DayStats, PriceLevel, ServerMessage, Trade } from './types'
+import type { BookUpdate, Candle, DayStats, PriceLevel, Quote, ServerMessage, Trade } from './types'
 
 const TIERS = ['full', 'degraded', 'minimal']
 const INTERVALS = ['10s', '1m', '5m']
@@ -17,6 +17,10 @@ const isBookChange = ([side, price, qty]: BookUpdate['changes'][number]) =>
   (side === 'bid' || side === 'ask') && isInteger(price) && isInteger(qty)
 
 const isStats = (s: DayStats | null) => s === null || [s?.open, s?.high, s?.low, s?.volume].every(isInteger)
+
+const isPriceOrNull = (price: number | null) => price === null || isInteger(price)
+
+const isQuote = (q: Quote) => typeof q?.symbol === 'string' && isPriceOrNull(q.price) && isPriceOrNull(q.open)
 
 const isListOf = <T>(list: T[], check: (item: T) => boolean) => Array.isArray(list) && list.every(check)
 
@@ -39,6 +43,8 @@ function isValid(message: ServerMessage) {
         TIERS.includes(message.automaticTier) &&
         Number.isFinite(message.updatesPerSecond)
       )
+    case 'quotes':
+      return isListOf(message.quotes, isQuote)
     case 'pong':
       return isInteger(message.id)
     case 'error':

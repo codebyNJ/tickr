@@ -1,7 +1,7 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const candles = require('../src/services/candle.service')
-const feed = require('../src/services/feed.service')
+const { createCandles } = require('../src/services/candle.service')
+const { createFeed } = require('../src/services/feed.service')
 const market = require('../src/services/market.service')
 const tiers = require('../src/services/tier.service')
 
@@ -62,6 +62,7 @@ test('candles add up, even when the clock steps back', () => {
     { id: 3, time: START + 59_900, price: 90, qty: 3 }, // clock stepped back over the minute
     { id: 4, time: START + 60_300, price: 110, qty: 4 },
   ]
+  const candles = createCandles()
   trades.forEach(candles.addTrade)
   assert.deepEqual(candles.getCandles('1m'), [
     { time: START + 60_000, open: 100, high: 130, low: 90, close: 110, volume: 10, lastTradeId: 4 },
@@ -69,6 +70,7 @@ test('candles add up, even when the clock steps back', () => {
 })
 
 test('seed 42 always makes the same market, in every language', () => {
+  const feed = createFeed('BTC-USD', 42)
   let last
   for (let i = 0; i < 10_000; i++) last = feed.step(START).trades.at(-1) ?? last
   assert.deepEqual(last, { id: 5897, time: START, price: 6411100, qty: 1388, side: 'buy' })
@@ -76,8 +78,9 @@ test('seed 42 always makes the same market, in every language', () => {
 
 test('a server rebuilds the same market from the log', () => {
   const send = (message) => JSON.parse(JSON.stringify(message))
+  const btc = market.markets['BTC-USD']
   const state = send(market.getStateMessage())
-  const steps = Array.from({ length: 700 }, (_, i) => send(market.getStepMessage(market.runStep(START + i * 100))))
+  const steps = Array.from({ length: 700 }, (_, i) => send(market.getStepMessage(market.runStep(btc, START + i * 100))))
   const expected = send(market.getStateMessage())
 
   assert.equal(market.applyMessage(steps[0]), null) // no state yet
@@ -85,4 +88,15 @@ test('a server rebuilds the same market from the log', () => {
   steps.forEach(market.applyMessage)
   assert.equal(market.applyMessage(steps.at(-1)), null) // delivered twice
   assert.deepEqual(send(market.getStateMessage()), expected)
+})
+
+test('every market in the watchlist moves by itself and keeps a sensible book', () => {
+  for (const [symbol, { feed, candles }] of Object.entries(market.markets)) {
+    for (let i = 0; i < 2000; i++) feed.step(START + i * 100).trades.forEach(candles.addTrade)
+    const { bids, asks, symbol: name } = feed.getBookSnapshot()
+    assert.equal(name, symbol)
+    assert.ok(bids.length >= 10 && asks.length >= 10 && bids[0][0] < asks[0][0], symbol)
+  }
+  const prices = market.getQuotes().map((quote) => quote.price)
+  assert.equal(new Set(prices).size, 4)
 })
