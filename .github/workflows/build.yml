@@ -20,3 +20,24 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: docker build ${{ matrix.folder }}
+
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.tickr/go.mod
+          cache-dependency-path: go.tickr/go.sum
+      - run: npm ci && npm test
+        working-directory: node.tickr
+      - run: npm ci && npm test
+        working-directory: app.tickr
+      - run: go test -race ./...
+        working-directory: go.tickr
+      - run: pip install uv && uv run pytest
+        working-directory: py.tickr

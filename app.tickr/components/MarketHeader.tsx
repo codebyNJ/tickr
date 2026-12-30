@@ -3,6 +3,7 @@ import { useMarketStore } from '@/lib/marketStore'
 
 const STATUS = {
   connecting: { label: 'Connecting', dot: 'bg-warn' },
+  syncing: { label: 'Syncing', dot: 'bg-warn' },
   live: { label: 'Live', dot: 'bg-up' },
   reconnecting: { label: 'Reconnecting', dot: 'bg-down' },
 }
@@ -19,7 +20,8 @@ function Stat({ label, value }: { label: string; value: string }) {
 export default function MarketHeader() {
   const trades = useMarketStore((state) => state.trades)
   const stats = useMarketStore((state) => state.stats)
-  const status = useMarketStore((state) => state.status)
+  // An open socket is not enough to say "Live": the order book must be in sync too.
+  const status = useMarketStore((state) => (state.status === 'live' && !state.isBookLive ? 'syncing' : state.status))
   const tier = useMarketStore((state) => state.tier)
   const staleSince = useMarketStore((state) => state.staleSince)
 

@@ -45,9 +45,13 @@ class TierState:
         self.last_report_at = now
         self.move_to(min(self.level + 1, len(TIERS) - 1))
 
-    def force(self, name: str | None):
-        """Pins the tier. Any other name returns to automatic."""
-        self.forced_level = next((i for i, tier in enumerate(TIERS) if tier.name == name), None)
+    def force(self, name: str | None) -> bool:
+        """Pins the tier. None returns to automatic. Returns False for a tier that does not exist."""
+        level = next((i for i, tier in enumerate(TIERS) if tier.name == name), None)
+        if level is None and name is not None:
+            return False
+        self.forced_level = level
+        return True
 
     @property
     def active(self) -> Tier:

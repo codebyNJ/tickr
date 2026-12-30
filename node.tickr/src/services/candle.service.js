@@ -12,8 +12,9 @@ function addTrade(trade) {
 
   for (const [interval, length] of Object.entries(config.intervals)) {
     const list = candles[interval]
-    const time = Math.floor(trade.time / length) * length
     const last = list.at(-1)
+    // If the server clock steps back, the trade joins the newest candle instead of reopening an old one.
+    const time = Math.max(Math.floor(trade.time / length) * length, last?.time ?? 0)
 
     if (last?.time === time) {
       last.high = Math.max(last.high, trade.price)

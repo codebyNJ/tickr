@@ -30,6 +30,8 @@ type client struct {
 	lastCandleTime     int64
 	skipNextBookUpdate bool
 	pongDelay          time.Duration
+	countingSince      time.Time
+	messageCount       int
 }
 
 type clientMessage struct {
@@ -137,7 +139,22 @@ func (c *client) handleStep(ctx context.Context, step marketStep) {
 	}
 }
 
+func (c *client) isSendingTooMuch() bool {
+	if time.Since(c.countingSince) >= time.Second {
+		c.countingSince = time.Now()
+		c.messageCount = 0
+	}
+	c.messageCount++
+	return c.messageCount > config.MaxMessagesPerSecond
+}
+
 func (c *client) handleMessage(ctx context.Context, raw []byte) {
+	if c.isSendingTooMuch() {
+		c.socket.Close(websocket.StatusPolicyViolation, "Too many messages")
+		c.stop()
+		return
+	}
+
 	var message clientMessage
 	if err := json.Unmarshal(raw, &message); err != nil {
 		c.sendError(ctx, "Message is not valid JSON")
@@ -173,7 +190,10 @@ func (c *client) handleMessage(ctx context.Context, raw []byte) {
 		c.sendTierIfChanged(ctx)
 
 	case "forceTier":
-		c.tier.Force(message.Tier)
+		if !c.tier.Force(message.Tier) {
+			c.sendError(ctx, "Unknown tier")
+			return
+		}
 		c.sendTierIfChanged(ctx)
 
 	case "debug":
@@ -195,6 +215,8 @@ func (c *client) runDebugAction(ctx context.Context, message clientMessage) {
 		c.stop()
 	case "delayPongs":
 		c.pongDelay = time.Duration(min(max(message.Ms, 0), 5000)) * time.Millisecond
+	default:
+		c.sendError(ctx, "Unknown debug action")
 	}
 }
 

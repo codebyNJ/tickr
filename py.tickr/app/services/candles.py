@@ -17,6 +17,10 @@ class Candles:
         for interval, length in config.INTERVALS.items():
             candles = self.lists[interval]
             time = trade["time"] // length * length
+            if candles:
+                # If the server clock steps back, the trade joins the newest candle
+                # instead of reopening an old one.
+                time = max(time, candles[-1]["time"])
 
             if candles and candles[-1]["time"] == time:
                 last = candles[-1]

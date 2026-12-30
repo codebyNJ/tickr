@@ -26,6 +26,10 @@ func (c *Candles) Add(trade model.Trade) {
 	for interval, length := range config.Intervals {
 		list := c.lists[interval]
 		time := trade.Time / length * length
+		if len(list) > 0 {
+			// If the server clock steps back, the trade joins the newest candle instead of reopening an old one.
+			time = max(time, list[len(list)-1].Time)
+		}
 
 		if len(list) > 0 && list[len(list)-1].Time == time {
 			last := &list[len(list)-1]

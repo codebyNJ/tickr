@@ -67,14 +67,20 @@ func (t *TierState) CheckMissingReports(now int64) {
 	t.moveTo(min(t.Level+1, len(config.Tiers)-1))
 }
 
-// Force pins the tier. Any other name returns to automatic.
-func (t *TierState) Force(name string) {
-	t.forced = automatic
+// Force pins the tier. An empty name returns to automatic.
+// It returns false for a tier that does not exist.
+func (t *TierState) Force(name string) bool {
+	if name == "" {
+		t.forced = automatic
+		return true
+	}
 	for i, tier := range config.Tiers {
 		if tier.Name == name {
 			t.forced = i
+			return true
 		}
 	}
+	return false
 }
 
 // Active is the tier in use. The automatic level keeps running underneath a forced one.

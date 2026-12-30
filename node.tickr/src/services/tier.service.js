@@ -39,9 +39,12 @@ function checkMissingReports(state, now) {
   moveTo(state, Math.min(state.level + 1, WORST))
 }
 
+// null returns to automatic. Returns false for a tier that does not exist.
 function forceTier(state, name) {
   const level = tiers.findIndex((tier) => tier.name === name)
-  state.forcedLevel = level === -1 ? null : level
+  if (level === -1 && name !== null) return false
+  state.forcedLevel = name === null ? null : level
+  return true
 }
 
 // The automatic level keeps running underneath a forced one.

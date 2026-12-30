@@ -34,13 +34,20 @@ class Client:
         self.last_candle_time = 0
         self.skip_next_book_update = False
         self.pong_delay = 0.0
+        self.counting_since = 0
+        self.message_count = 0
+        self.close_code = 1000
 
     def send_text(self, text: str):
         try:
             self.queue.put_nowait(text)
         except asyncio.QueueFull:
             # Too far behind: let it reconnect and start from a fresh snapshot.
-            self.closed.set()
+            self.close()
+
+    def close(self, code: int = 1000):
+        self.close_code = code
+        self.closed.set()
 
     def send(self, message: dict):
         self.send_text(to_json(message))
@@ -91,7 +98,17 @@ class Client:
         if self.interval and step % self.tier.active.every_steps == 0:
             self.send_chart()
 
+    def is_sending_too_much(self, now: int) -> bool:
+        if now - self.counting_since >= 1000:
+            self.counting_since = now
+            self.message_count = 0
+        self.message_count += 1
+        return self.message_count > config.MAX_MESSAGES_PER_SECOND
+
     def handle_message(self, text: str):
+        if self.is_sending_too_much(now_ms()):
+            return self.close(1008)
+
         try:
             message = json.loads(text)
         except ValueError:
@@ -121,7 +138,8 @@ class Client:
                 self.send_tier_if_changed()
 
             case "forceTier":
-                self.tier.force(message.get("tier"))
+                if not self.tier.force(message.get("tier")):
+                    return self.send({"type": "error", "error": "Unknown tier"})
                 self.send_tier_if_changed()
 
             case "debug":
@@ -138,10 +156,12 @@ class Client:
             case "sendMalformed":
                 self.send_text('{"type":"chart","candles":[{"time":"oops"')
             case "disconnect":
-                self.closed.set()
+                self.close()
             case "delayPongs":
                 ms = message.get("ms")
                 self.pong_delay = min(ms, 5000) / 1000 if is_positive_number(ms) else 0
+            case _:
+                self.send({"type": "error", "error": "Unknown debug action"})
 
     async def read_messages(self):
         while True:
@@ -169,6 +189,9 @@ def on_market_step(book_update: dict):
 @router.websocket("/ws")
 async def market_socket(socket: WebSocket):
     await socket.accept()
+    if len(clients) >= config.MAX_CLIENTS:
+        return await socket.close(1013)
+
     client = Client(socket)
     clients.add(client)
     client.send_tier_if_changed()
@@ -190,4 +213,4 @@ async def market_socket(socket: WebSocket):
         for task in tasks:
             task.cancel()
         if client.closed.is_set():
-            await socket.close()
+            await socket.close(client.close_code)

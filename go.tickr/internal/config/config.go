@@ -21,6 +21,9 @@ const (
 	StepUpMargin = 0.8
 	// Every 5 s without a report moves the connection down one tier.
 	ReportTimeoutMs = 5000
+
+	// The web app sends about 2 messages a second.
+	MaxMessagesPerSecond = 20
 )
 
 var (
@@ -28,6 +31,7 @@ var (
 	Seed         = envInt("SEED", 42)
 	HistoryHours = envInt("HISTORY_HOURS", 24)
 	CorsOrigin   = env("CORS_ORIGIN", "*")
+	MaxClients   = envInt("MAX_CLIENTS", 5000)
 )
 
 // Interval name -> length in milliseconds.

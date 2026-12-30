@@ -27,6 +27,10 @@ const config = {
   stepUpMargin: 0.8,
   // Every 5 s without a report moves the connection down one tier.
   reportTimeoutMs: 5000,
+
+  // The web app sends about 2 messages a second.
+  maxMessagesPerSecond: 20,
+  maxClients: Number(process.env.MAX_CLIENTS ?? 5000),
 }
 
 module.exports = config

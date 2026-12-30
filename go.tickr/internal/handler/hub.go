@@ -10,6 +10,7 @@ import (
 
 	"github.com/coder/websocket"
 
+	"tickr/internal/config"
 	"tickr/internal/model"
 	"tickr/internal/service"
 )
@@ -52,9 +53,10 @@ func (h *Hub) Connect(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	c := newClient(h.market, socket, cancel)
 
-	h.mu.Lock()
-	h.clients[c] = struct{}{}
-	h.mu.Unlock()
+	if !h.add(c) {
+		socket.Close(websocket.StatusTryAgainLater, "Server is full")
+		return
+	}
 	defer func() {
 		h.mu.Lock()
 		delete(h.clients, c)
@@ -64,6 +66,16 @@ func (h *Hub) Connect(w http.ResponseWriter, r *http.Request) {
 	go c.read(ctx)
 	go c.checkAlive(ctx)
 	c.run(ctx)
+}
+
+func (h *Hub) add(c *client) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if len(h.clients) >= config.MaxClients {
+		return false
+	}
+	h.clients[c] = struct{}{}
+	return true
 }
 
 // Broadcast never waits for a slow client. If a client's queue is full it is dropped,

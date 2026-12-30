@@ -39,3 +39,7 @@ GOOD_REPORTS_TO_STEP_UP = 5
 STEP_UP_MARGIN = 0.8
 # Every 5 s without a report moves the connection down one tier.
 REPORT_TIMEOUT_MS = 5000
+
+# The web app sends about 2 messages a second.
+MAX_MESSAGES_PER_SECOND = 20
+MAX_CLIENTS = int(os.getenv("MAX_CLIENTS", "5000"))

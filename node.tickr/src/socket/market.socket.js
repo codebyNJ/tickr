@@ -42,14 +42,26 @@ function sendChart(client) {
 // Debug actions only touch the connection that asked for them.
 function runDebugAction(client, message) {
   if (message.action === 'skipBookUpdate') client.skipNextBookUpdate = true
-  if (message.action === 'sendMalformed') client.socket.send('{"type":"chart","candles":[{"time":"oops"')
-  if (message.action === 'disconnect') client.socket.terminate()
-  if (message.action === 'delayPongs') client.pongDelay = Math.min(Math.max(Number(message.ms) || 0, 0), 5000)
+  else if (message.action === 'sendMalformed') client.socket.send('{"type":"chart","candles":[{"time":"oops"')
+  else if (message.action === 'disconnect') client.socket.terminate()
+  else if (message.action === 'delayPongs') client.pongDelay = Math.min(Math.max(Number(message.ms) || 0, 0), 5000)
+  else send(client, { type: 'error', error: 'Unknown debug action' })
+}
+
+function isSendingTooMuch(client, now) {
+  if (now - client.countingSince >= 1000) {
+    client.countingSince = now
+    client.messageCount = 0
+  }
+  client.messageCount += 1
+  return client.messageCount > config.maxMessagesPerSecond
 }
 
 const isPositiveNumber = (value) => Number.isFinite(value) && value >= 0
 
 function handleMessage(client, raw) {
+  if (isSendingTooMuch(client, Date.now())) return client.socket.close(1008, 'Too many messages')
+
   let message
   try {
     message = JSON.parse(raw)
@@ -79,7 +91,9 @@ function handleMessage(client, raw) {
       return sendTierIfChanged(client)
 
     case 'forceTier':
-      tierService.forceTier(client.tier, message.tier)
+      if (!tierService.forceTier(client.tier, message.tier)) {
+        return send(client, { type: 'error', error: 'Unknown tier' })
+      }
       return sendTierIfChanged(client)
 
     case 'debug':
@@ -96,6 +110,8 @@ function attachMarketSocket(server) {
   let stepCount = 0
 
   wss.on('connection', (socket) => {
+    if (clients.size >= config.maxClients) return socket.close(1013, 'Server is full')
+
     const client = {
       socket,
       isAlive: true,
@@ -106,6 +122,8 @@ function attachMarketSocket(server) {
       lastTierSent: null,
       skipNextBookUpdate: false,
       pongDelay: 0,
+      countingSince: 0,
+      messageCount: 0,
     }
     clients.add(client)
     sendTierIfChanged(client)

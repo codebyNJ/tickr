@@ -42,6 +42,7 @@ The web app finds the backend through one variable, `NEXT_PUBLIC_API_URL`. The W
 | `SEED` | `42` | Same seed gives the same sequence of trades and book changes |
 | `HISTORY_HOURS` | `24` | History made at startup. `0` shows the empty-history state |
 | `CORS_ORIGIN` | `*` | Origin allowed to call REST |
+| `MAX_CLIENTS` | `5000` | Most connections at once |
 
 ## Architecture
 
@@ -181,6 +182,7 @@ Changing the interval cancels the old history request, and a reply that still ar
 - After a drop, the browser waits 0.5 s, 1 s, 2 s and so on up to 10 s, with some randomness. It reconnects at once when the network comes back.
 - If the browser reports it is offline, or nothing arrives for 3 s, the connection is treated as dead. The book sends 10 updates a second, so silence is never normal. A new connection gets 10 s to open.
 - On reconnect it subscribes again, then reloads history and the book.
+- The header says "Live" only when the order book is in sync too. Until then it says "Syncing".
 - Old values stay visible but dimmed, with a "Stale" label and the time they are from. Each panel clears only when its own data is fresh.
 - **Hidden tab:** pings stop, so the server moves the connection to minimal after about 10 s. When the tab returns, pings start again and the tier climbs back. If the browser had frozen the tab, it reconnects.
 - **Bad messages** are logged and skipped, on both sides.
@@ -197,6 +199,25 @@ They affect only your own connection.
 | Skip a book update | The server leaves out one update. The browser notices and resyncs |
 | Send bad message | The server sends broken JSON |
 | Drop connection | The server cuts the connection |
+
+## Limits
+
+- A REST request that does not answer within 5 s fails and is tried again.
+- A connection that sends more than 20 messages in a second is closed (code 1008). The web app sends about 2.
+- The server takes 5,000 connections (`MAX_CLIENTS`). After that, new ones are asked to come back later (code 1013).
+- If the server clock steps back, trades join the newest candle, so candles never go out of order.
+- Unknown tiers, intervals, actions and message types get an `error` reply.
+
+## Tests
+
+```bash
+cd node.tickr && npm test
+cd go.tickr && go test ./...
+cd py.tickr && uv run pytest
+cd app.tickr && npm test
+```
+
+The three backends have the same six tests: stepping down, stepping up, missing reports, forced tiers, candle values, and one that checks all three make the same market. The web app tests the order book's snapshot, missing-update recovery and duplicate handling, plus candles, latency and message checks.
 
 ## Packages
 
@@ -222,4 +243,3 @@ GitHub Actions builds every image on each push (`.github/workflows/build.yml`).
 - The tier is judged on round-trip time, not bandwidth. A client that cannot keep up is dropped and reconnects.
 - Only the newest 500 candles are available. Scrolling back does not load more.
 - One symbol, so there is no watchlist.
-- There are no automated tests in this repository.
